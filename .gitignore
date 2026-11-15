@@ -58,3 +58,10 @@ Thumbs.db
 # Agent workspaces
 .agents/
 
+
+hotel_dev.db
+*.db
+
+# SSL private keys
+/nginx/ssl/*.key
+*.pem
