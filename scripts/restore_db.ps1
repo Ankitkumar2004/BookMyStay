@@ -1,4 +1,4 @@
-﻿# scripts/restore_db.ps1 - Cross-platform PowerShell database restoration
+# scripts/restore_db.ps1 - Cross-platform PowerShell database restoration
 param(
     [Parameter(Mandatory=$true)]
     [string]$BackupFile
@@ -29,3 +29,4 @@ Write-Host "Restoring schema and data..."
 Get-Content -Path $BackupFile -Raw | docker exec -i $DbContainer psql -U hotel -d hotel_db
 
 Write-Host "[$((Get-Date).ToString('o'))] ✓ Database restore completed successfully."
+

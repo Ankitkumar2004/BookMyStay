@@ -1,4 +1,4 @@
-﻿# scripts/rollback.ps1 - Cross-platform PowerShell rollback script
+# scripts/rollback.ps1 - Cross-platform PowerShell rollback script
 param(
     [Parameter(Mandatory=$true)]
     [string]$TargetTag,
@@ -49,3 +49,4 @@ if ($Healthy) {
     Write-Warning "Health check timed out after ${MaxWaitSeconds}s. Please check service logs with 'docker compose logs $Service'."
     exit 1
 }
+

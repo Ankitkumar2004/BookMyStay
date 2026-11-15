@@ -1,4 +1,4 @@
-﻿# scripts/backup_db.ps1 - Cross-platform PowerShell database backup
+# scripts/backup_db.ps1 - Cross-platform PowerShell database backup
 param(
     [string]$BackupDir = "./backups"
 )
@@ -30,3 +30,4 @@ if (Test-Path $BackupFile) {
     Write-Error "Backup failed; output file was not created."
     exit 1
 }
+
