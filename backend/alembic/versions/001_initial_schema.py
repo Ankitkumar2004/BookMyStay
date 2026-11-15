@@ -61,3 +61,4 @@ def downgrade() -> None:
     op.drop_index(op.f('ix_rooms_room_number'), table_name='rooms')
     op.drop_index(op.f('ix_rooms_id'), table_name='rooms')
     op.drop_table('rooms')
+
