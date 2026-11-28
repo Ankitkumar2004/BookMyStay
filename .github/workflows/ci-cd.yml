@@ -43,6 +43,7 @@ jobs:
   test:
     name: Backend Tests
     runs-on: ubuntu-latest
+    needs: [lint]
     services:
       postgres:
         image: postgres:16-alpine
@@ -73,20 +74,104 @@ jobs:
           DATABASE_URL: postgresql+asyncpg://hotel:hotel_pass@localhost:5432/hotel_test
         run: pytest tests/ -v --tb=short
 
-  security-scan:
-    name: Container Security Scan
+  build:
+    name: Build Backend and Frontend Images
     runs-on: ubuntu-latest
-    needs: [lint, test]
+    needs: [test]
     steps:
       - uses: actions/checkout@v4
 
-      - name: Build backend image for scanning
-        run: docker build -t hotel-backend:scan ./backend
+      - uses: docker/setup-buildx-action@v3
 
-      - name: Run Trivy vulnerability scan
-        uses: aquasecurity/trivy-action@master
+      - name: Build backend image
+        uses: docker/build-push-action@v6
         with:
-          image-ref: hotel-backend:scan
+          context: ./backend
+          load: true
+          tags: hotel-backend:${{ github.sha }}
+          cache-from: type=gha,scope=backend
+          cache-to: type=gha,mode=max,scope=backend
+
+      - name: Build frontend image
+        uses: docker/build-push-action@v6
+        with:
+          context: ./frontend
+          load: true
+          tags: hotel-frontend:${{ github.sha }}
+          cache-from: type=gha,scope=frontend
+          cache-to: type=gha,mode=max,scope=frontend
+
+      - name: Export built images for scanning and publishing
+        run: |
+          docker save hotel-backend:${{ github.sha }} hotel-frontend:${{ github.sha }} \
+            | gzip > /tmp/hotel-images.tar.gz
+          ls -lh /tmp/hotel-images.tar.gz
+
+      - name: Upload built images artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: built-images
+          path: /tmp/hotel-images.tar.gz
+          retention-days: 1
+
+  security-scan:
+    name: Trivy Container Security Scan
+    runs-on: ubuntu-latest
+    needs: [build]
+    steps:
+      - name: Download built images artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: built-images
+          path: /tmp
+
+      - name: Load exact built images
+        run: docker load -i /tmp/hotel-images.tar.gz
+
+      - name: Generate Trivy JSON report (backend)
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          image-ref: hotel-backend:${{ github.sha }}
+          format: 'json'
+          output: 'trivy-backend-results.json'
+          ignore-unfixed: true
+          vuln-type: 'os,library'
+          severity: 'CRITICAL,HIGH'
+
+      - name: Generate Trivy JSON report (frontend)
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          image-ref: hotel-frontend:${{ github.sha }}
+          format: 'json'
+          output: 'trivy-frontend-results.json'
+          ignore-unfixed: true
+          vuln-type: 'os,library'
+          severity: 'CRITICAL,HIGH'
+
+      - name: Upload Trivy security reports
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: trivy-security-reports
+          path: |
+            trivy-backend-results.json
+            trivy-frontend-results.json
+          retention-days: 30
+
+      - name: Run Trivy security gate (backend)
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          image-ref: hotel-backend:${{ github.sha }}
+          format: 'table'
+          exit-code: '1'
+          ignore-unfixed: true
+          vuln-type: 'os,library'
+          severity: 'CRITICAL,HIGH'
+
+      - name: Run Trivy security gate (frontend)
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          image-ref: hotel-frontend:${{ github.sha }}
           format: 'table'
           exit-code: '1'
           ignore-unfixed: true
@@ -102,9 +187,14 @@ jobs:
       contents: read
       packages: write
     steps:
-      - uses: actions/checkout@v4
+      - name: Download verified images artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: built-images
+          path: /tmp
 
-      - uses: docker/setup-buildx-action@v3
+      - name: Load verified scanned images
+        run: docker load -i /tmp/hotel-images.tar.gz
 
       - uses: docker/login-action@v3
         with:
@@ -124,14 +214,13 @@ jobs:
             type=raw,value=latest,enable=${{ github.ref == 'refs/heads/main' }}
             type=semver,pattern={{version}}
 
-      - name: Build and push backend
-        uses: docker/build-push-action@v6
-        with:
-          context: ./backend
-          push: true
-          tags: ${{ steps.meta-backend.outputs.tags }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+      - name: Push scanned backend image
+        run: |
+          while IFS= read -r tag; do
+            [ -n "$tag" ] || continue
+            docker tag "hotel-backend:${{ github.sha }}" "$tag"
+            docker push "$tag"
+          done <<< "${{ steps.meta-backend.outputs.tags }}"
 
       - name: Extract metadata (frontend)
         id: meta-frontend
@@ -145,11 +234,10 @@ jobs:
             type=raw,value=latest,enable=${{ github.ref == 'refs/heads/main' }}
             type=semver,pattern={{version}}
 
-      - name: Build and push frontend
-        uses: docker/build-push-action@v6
-        with:
-          context: ./frontend
-          push: true
-          tags: ${{ steps.meta-frontend.outputs.tags }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+      - name: Push scanned frontend image
+        run: |
+          while IFS= read -r tag; do
+            [ -n "$tag" ] || continue
+            docker tag "hotel-frontend:${{ github.sha }}" "$tag"
+            docker push "$tag"
+          done <<< "${{ steps.meta-frontend.outputs.tags }}"
